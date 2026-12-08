@@ -2,8 +2,8 @@
 
 Bài tập lớn đề 04, môn Phát triển ứng dụng phân tán. C#/.NET 10, Minimal API.
 
-**Hiện tại: tuần 2 đã có PostgreSQL, migration/seed và GET /menu.**
-Xem [cách chạy tuần 2 và kết quả kiểm tra](#tuần-2--postgresql-ef-core-và-thực-đơn).
+**Hiện tại: tuần 3 đã có API tạo, chi tiết, danh sách và lọc đơn.**
+Xem [hợp đồng và ví dụ API tuần 3](docs/api-don-hang-tuan-3.md).
 Các phần tuần 1 bên dưới giữ lại kết quả kiểm tra tại thời điểm thực hiện.
 
 ## A. Phân tích yêu cầu và kiến trúc
@@ -373,6 +373,95 @@ Sau phần A, build và `dotnet ef database update` đã chạy được; sau ph
 
 ## Tiến độ
 
-Tuần 1 và 2 hoàn thành; tuần 3 tiếp theo là tạo/tra cứu đơn, validation và transaction.
+Tuần 1–3 hoàn thành; tuần 4 tiếp theo là RabbitMQ và Kitchen Worker tiếp nhận đơn.
 RabbitMQ, SignalR, giao diện nghiệp vụ, Dockerfile cho từng service và phục hồi sẽ
 được thực hiện ở các tuần tương ứng trong tài liệu kiến trúc.
+
+## Tuần 3 — API đơn hàng
+
+### A. Tạo đơn và validation
+
+`POST /orders` nhận bàn, UUID lượt bàn, mã khách, giỏ món/số lượng và ghi chú.
+API kiểm tra bàn/món đang bán, tính tiền từ PostgreSQL, chụp tên/giá vào chi tiết,
+lưu lượt mới (nếu cần), đơn Pending và mọi chi tiết trong một transaction.
+Request không có quyền đặt giá, tổng tiền hoặc trạng thái; mỗi lần gửi thành công là
+một đơn mới. Response HTTP 201 có id, code, status, total, lookupUrl và header Location.
+
+### B. Danh sách, chi tiết và lọc đơn
+
+`GET /orders/{id}` đọc chi tiết theo UUID. `GET /orders` lọc kết hợp theo
+tableNumber, tableSessionId, customerCode, status; mới nhất trước, mặc định 50 đơn,
+phân trang skip/take (take tối đa 100). Không có kết quả trả `[]`.
+Lỗi validation trả 400 với errors theo trường; lượt không khớp/đã đóng trả 409;
+UUID hợp lệ không có đơn trả 404. Chưa có queue, đơn giữ Pending trong tuần này.
+
+Hợp đồng đầy đủ: [API đơn hàng tuần 3](docs/api-don-hang-tuan-3.md).
+Ví dụ tái sử dụng: [requests/orders.http](requests/orders.http).
+Schema tuần 2 đáp ứng đủ, không cần thêm migration hay package.
+
+### Chạy và thử nhanh trên PowerShell
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\Import-LocalEnvironment.ps1
+docker compose up -d --wait postgres
+dotnet build BepNha.slnx
+dotnet run --project src/Order.Api --no-build --no-launch-profile -- --migrate
+dotnet run --project src/Order.Api --no-build --no-launch-profile
+```
+
+Terminal khác, tạo đơn seed **2 × 45.000 + 1 × 25.000 = 115.000 VND**:
+
+```powershell
+$sessionId = [Guid]::NewGuid().ToString()
+$body = @{
+    tableNumber = 1
+    tableSessionId = $sessionId
+    customerCode = 'KHACH-DEMO-01'
+    notes = 'Mang cung luc'
+    items = @(
+        @{ menuItemId = 1; quantity = 2 }
+        @{ menuItemId = 9; quantity = 1 }
+    )
+} | ConvertTo-Json -Depth 5
+$created = Invoke-RestMethod http://localhost:5101/orders -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body))
+$created
+Invoke-RestMethod "http://localhost:5101$($created.lookupUrl)"
+Invoke-RestMethod "http://localhost:5101/orders?tableNumber=1&tableSessionId=$sessionId&status=Pending"
+```
+
+Gọi thêm giữ nguyên sessionId/customerCode/bàn; lượt khách mới dùng UUID mới.
+Nếu sửa giá seed trong DB thì tổng đơn mới dùng giá mới; lịch sử đơn cũ giữ nguyên.
+
+### Kiểm thử tuần 3
+
+Sau build Debug, chạy:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Test-Week3.ps1
+```
+
+Script chạy API port 5193 trên database tạm `bepnha_week3_<UUID>`, migrate/seed riêng,
+kiểm tra HTTP và dữ liệu PostgreSQL, rồi dừng API và xóa **chỉ database tạm do script tạo**.
+Không sửa đơn, giá hay lượt khách trong database demo. Role PostgreSQL local cần
+quyền tạo/xóa database (POSTGRES_USER mặc định của Compose có quyền này).
+Log nằm trong `.artifacts/week3/`. Cần Docker Desktop đang chạy, Compose và .env đã cấu hình.
+
+Kết quả thực tế ngày 08/12/2026:
+
+- Build solution thành công, 0 cảnh báo/0 lỗi.
+- Kiểm tra hồi quy tuần 1 và tuần 2 đạt; model không có thay đổi cần migration mới;
+  `git diff --check` không có lỗi khoảng trắng.
+- Đạt: đơn mẫu 115.000 VND, Pending, Location, đọc lại món/số lượng/ghi chú/thời gian;
+  bỏ qua giá/tổng/trạng thái do client tự thêm; gọi thêm tạo đơn riêng.
+- Đạt: lọc kết hợp bàn/lượt/khách/trạng thái, mới nhất trước, skip/take, kết quả rỗng;
+  trả 400 cho bộ lọc sai và 404 cho đơn không tồn tại.
+- Đạt: số lượng 0/âm/quá giới hạn, món sai/ngừng bán, bàn sai, giỏ rỗng/null,
+  dòng null/trùng mã món, thiếu mã khách/UUID lượt, ghi chú dài và JSON sai.
+- Đạt: tên/giá đơn cũ không đổi khi sửa menu; đơn mới dùng giá decimal mới.
+- Đạt: lỗi khi insert chi tiết rollback cả lượt mới, đơn và mọi chi tiết.
+- Đạt: hai request đầu đồng thời cùng UUID chỉ tạo một lượt và hai đơn độc lập;
+  tổng tiền vượt numeric(18,2) bị từ chối trước khi lưu.
+
+Chưa tự stage/commit/push. Commit gợi ý: `feat: create orders with input validation`.
+Chưa triển khai chuyển trạng thái hay publish RabbitMQ; đó là phạm vi các tuần tiếp theo.

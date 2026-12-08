@@ -104,6 +104,8 @@ tiếp nhận cạnh tranh, cập nhật có điều kiện để chỉ một th
 Endpoint hủy/hoàn thành và phản hồi lỗi được định nghĩa khi triển khai tuần 6.
 Tuần 1 chỉ có endpoint kiểm tra. Tuần 2 đã có GET /menu từ PostgreSQL,
 migration/seed và model dữ liệu; xem README và database-tuan-2.md.
+Tuần 3 đã triển khai POST /orders, GET /orders/{id}, GET /orders và bộ lọc;
+xem api-don-hang-tuan-3.md. Luồng queue và chuyển trạng thái chưa nối.
 
 ## Triển khai và lộ trình
 

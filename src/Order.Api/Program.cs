@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Order.Api.Data;
+using Order.Api.Orders;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddDbContext<RestaurantDbContext>(options => options
@@ -9,6 +10,7 @@ builder.Services.AddDbContext<RestaurantDbContext>(options => options
 builder.Services.AddProblemDetails();
 var app = builder.Build();
 app.UseExceptionHandler();
+app.UseStatusCodePages();
 app.UseStaticFiles();
 
 // Lệnh khởi tạo riêng: không bắt API thường phải migrate DB mỗi lần khởi động.
@@ -30,4 +32,5 @@ app.MapGet("/menu", async (RestaurantDbContext db, CancellationToken cancellatio
         .Select(x => new { x.Id, x.Name, x.Price, x.Category, x.ImageUrl, x.ImageAlt, x.ImageSource })
         .ToListAsync(cancellationToken)));
 
+app.MapOrderEndpoints();
 app.Run();

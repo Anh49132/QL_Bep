@@ -1,0 +1,71 @@
+@baseUrl = http://localhost:5101
+@tableSessionId = 38c28f42-8582-4fd9-bd73-62a1ea642f62
+@orderId = 00000000-0000-4000-8000-000000000001
+
+### A. Tạo đơn: 2 cơm gà + 1 trà đào = 115000 VND theo seed
+# Gọi thêm: giữ tableSessionId. Lượt mới: thay bằng UUID mới.
+# Lấy id trong response thay vào orderId ở đầu file để tra cứu.
+POST {{baseUrl}}/orders
+Content-Type: application/json
+
+{
+  "tableNumber": 1,
+  "tableSessionId": "{{tableSessionId}}",
+  "customerCode": "KHACH-DEMO-01",
+  "notes": "Mang cùng lúc",
+  "items": [
+    { "menuItemId": 1, "quantity": 2, "notes": "Ít cơm" },
+    { "menuItemId": 9, "quantity": 1, "notes": "Ít đá" }
+  ]
+}
+
+### B. Chi tiết (thay orderId bằng id từ response tạo đơn)
+GET {{baseUrl}}/orders/{{orderId}}
+
+### Danh sách mới nhất, lọc kết hợp
+GET {{baseUrl}}/orders?tableNumber=1&tableSessionId={{tableSessionId}}&status=Pending&skip=0&take=20
+
+### Danh sách toàn quán, mặc định lấy 50 đơn mới nhất
+GET {{baseUrl}}/orders
+
+### Lọc mã khách, phân biệt với mã lượt
+GET {{baseUrl}}/orders?customerCode=KHACH-DEMO-01
+
+### 400: số lượng 0
+POST {{baseUrl}}/orders
+Content-Type: application/json
+
+{
+  "tableNumber": 1,
+  "tableSessionId": "{{tableSessionId}}",
+  "customerCode": "KHACH-DEMO-01",
+  "items": [{ "menuItemId": 1, "quantity": 0 }]
+}
+
+### 400: mã món không tồn tại
+POST {{baseUrl}}/orders
+Content-Type: application/json
+
+{
+  "tableNumber": 1,
+  "tableSessionId": "{{tableSessionId}}",
+  "customerCode": "KHACH-DEMO-01",
+  "items": [{ "menuItemId": 999999, "quantity": 1 }]
+}
+
+### 400: giỏ rỗng
+POST {{baseUrl}}/orders
+Content-Type: application/json
+
+{
+  "tableNumber": 1,
+  "tableSessionId": "{{tableSessionId}}",
+  "customerCode": "KHACH-DEMO-01",
+  "items": []
+}
+
+### 404: UUID hợp lệ nhưng đơn không tồn tại
+GET {{baseUrl}}/orders/ffffffff-ffff-4fff-8fff-ffffffffffff
+
+### 400: trạng thái lọc sai
+GET {{baseUrl}}/orders?status=Unknown

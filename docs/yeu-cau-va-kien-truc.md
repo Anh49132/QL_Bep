@@ -106,6 +106,8 @@ Tuần 1 chỉ có endpoint kiểm tra. Tuần 2 đã có GET /menu từ Postgre
 migration/seed và model dữ liệu; xem README và database-tuan-2.md.
 Tuần 3 đã triển khai POST /orders, GET /orders/{id}, GET /orders và bộ lọc;
 xem api-don-hang-tuan-3.md. Luồng queue và chuyển trạng thái chưa nối.
+Tuần 4 đã nối yêu cầu qua RabbitMQ và Worker chuyển Pending → Preparing;
+chi tiết trong messaging-tuan-4.md. Sự kiện trạng thái/SignalR còn thuộc tuần 7.
 
 ## Triển khai và lộ trình
 

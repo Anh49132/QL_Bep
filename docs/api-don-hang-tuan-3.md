@@ -1,5 +1,8 @@
 # Hợp đồng API đơn hàng — tuần 3
 
+Từ tuần 4, response tạo đơn thêm processingQueued/warning và Worker có thể chuyển
+Preparing ngay sau khi tạo; xem [messaging tuần 4](messaging-tuan-4.md).
+
 Base URL local: `http://localhost:5101`. JSON dùng camelCase; giá VND dạng số decimal.
 Mã `id` là UUID dùng cho đường dẫn tra cứu; `code` là chuỗi 32 ký tự dùng nhận diện đơn.
 Các endpoint không trả entity/navigation EF, chỉ DTO cần thiết.

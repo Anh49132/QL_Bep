@@ -9,7 +9,8 @@ public sealed record CreateOrderRequest(
 
 public sealed record CreateOrderItemRequest(int MenuItemId, int Quantity, string? Notes);
 
-public sealed record OrderCreatedResponse(Guid Id, string Code, string Status, decimal Total, string LookupUrl);
+public sealed record OrderCreatedResponse(Guid Id, string Code, string Status, decimal Total, string LookupUrl,
+    bool ProcessingQueued, string? Warning);
 
 public sealed record OrderItemResponse(int MenuItemId, string Name, decimal UnitPrice, int Quantity, decimal Subtotal, string? Notes);
 

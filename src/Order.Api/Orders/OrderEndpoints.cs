@@ -25,7 +25,7 @@ public static class OrderEndpoints
     }
 
     private static async Task<IResult> CreateOrder(CreateOrderRequest request, RestaurantDbContext db,
-        ILogger<RestaurantDbContext> logger, CancellationToken cancellationToken)
+        OrderDispatch dispatch, ILogger<RestaurantDbContext> logger, CancellationToken cancellationToken)
     {
         var errors = Validate(request);
         if (errors.Count > 0) return Invalid(errors, logger, "CreateOrder");
@@ -95,7 +95,11 @@ public static class OrderEndpoints
         logger.LogInformation("Order {OrderId} created: table {TableNumber}, status {Status}, total {Total}",
             order.Id, order.TableNumber, order.Status, order.Total);
         var lookupUrl = $"/orders/{order.Id}";
-        return Results.Created(lookupUrl, new OrderCreatedResponse(order.Id, order.Code, order.Status.ToString(), order.Total, lookupUrl));
+        // DB đã commit: không báo lỗi tạo đơn khi broker hỏng, tránh khách gửi lại thành đơn mới.
+        // ponytail: crash giữa commit/publish cần phát lại Pending thủ công; tuần 8 bổ sung outbox.
+        var queued = await dispatch.TryPublishAsync(order.Id, order.CreatedAt);
+        return Results.Created(lookupUrl, new OrderCreatedResponse(order.Id, order.Code, order.Status.ToString(), order.Total, lookupUrl,
+            queued, queued ? null : "Đơn đã lưu nhưng chưa xác nhận đưa vào queue. Hãy tra cứu đơn, không gửi lại; người vận hành cần phát lại đơn Pending."));
     }
 
     private static Dictionary<string, string[]> Validate(CreateOrderRequest request)

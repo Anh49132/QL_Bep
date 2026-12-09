@@ -2,8 +2,9 @@
 
 Bài tập lớn đề 04, môn Phát triển ứng dụng phân tán. C#/.NET 10, Minimal API.
 
-**Hiện tại: tuần 3 đã có API tạo, chi tiết, danh sách và lọc đơn.**
-Xem [hợp đồng và ví dụ API tuần 3](docs/api-don-hang-tuan-3.md).
+**Hiện tại: tuần 4 đã nối Order.Api → RabbitMQ → Kitchen.Worker → PostgreSQL.**
+Xem [cách chạy tuần 4](#tuần-4--rabbitmq-và-kitchen-worker) và
+[hợp đồng messaging, xử lý lỗi và giới hạn phục hồi](docs/messaging-tuan-4.md).
 Các phần tuần 1 bên dưới giữ lại kết quả kiểm tra tại thời điểm thực hiện.
 
 ## A. Phân tích yêu cầu và kiến trúc
@@ -373,7 +374,7 @@ Sau phần A, build và `dotnet ef database update` đã chạy được; sau ph
 
 ## Tiến độ
 
-Tuần 1–3 hoàn thành; tuần 4 tiếp theo là RabbitMQ và Kitchen Worker tiếp nhận đơn.
+Tuần 1–4 hoàn thành; tuần 5 tiếp theo là giao diện khách, giỏ hàng và đơn theo bàn/lượt.
 RabbitMQ, SignalR, giao diện nghiệp vụ, Dockerfile cho từng service và phục hồi sẽ
 được thực hiện ở các tuần tương ứng trong tài liệu kiến trúc.
 
@@ -465,3 +466,114 @@ Kết quả thực tế ngày 08/12/2026:
 
 Chưa tự stage/commit/push. Commit gợi ý: `feat: create orders with input validation`.
 Chưa triển khai chuyển trạng thái hay publish RabbitMQ; đó là phạm vi các tuần tiếp theo.
+
+## Tuần 4 — RabbitMQ và Kitchen Worker
+
+### A. Broker, hợp đồng và publisher
+
+Compose có thêm RabbitMQ 4 management, volume `bep-nha_rabbitmq_data`, AMQP port
+5672 và giao diện quản trị http://localhost:15672 (chỉ bind 127.0.0.1).
+`Restaurant.Messaging` là thư viện chung đầu tiên, hiện được cả API và Worker sử dụng:
+hợp đồng NewOrderRequested, cấu hình RabbitMq và publisher RabbitMQ.Client 7.2.2.
+Không tham chiếu project API từ Worker; Worker dùng Npgsql 10.0.4 cập nhật DB chung.
+
+API commit đơn trước khi publish; thông điệp persistent, queue durable, có publisher
+confirm và mandatory routing. Phản hồi 201 thêm `processingQueued` và `warning`:
+true nghĩa broker đã xác nhận, không có nghĩa bếp đã xử lý. Nếu broker lỗi/timeout,
+đơn vẫn lưu, trả id/lookupUrl và warning; không báo tạo đơn thất bại để tránh gọi lại
+POST thành đơn trùng. Lấy trạng thái mới nhất qua GET /orders/{id}.
+
+### B. Consumer và trạng thái
+
+Chạy một Worker, prefetch 1, callback tuần tự và queue single-active-consumer.
+Worker dùng UPDATE có điều kiện Pending → Preparing rồi mới ack. Giao lại cho đơn đã
+Preparing/Ready/Cancelled sẽ bỏ qua an toàn; không tìm thấy đơn thì log và ack.
+DB lỗi tạm thời: chưa ack thành công, chờ 2 giây rồi nack/requeue. Broker lỗi: Worker
+thử kết nối lại mỗi 3 giây. JSON sai bị reject không requeue; DLQ để tuần 8.
+FIFO là thứ tự thông điệp được broker nhận, không cam kết theo thời điểm commit DB
+giữa các request đồng thời. Redelivery/retry có thể thay đổi thứ tự.
+
+### Cấu hình và chạy PowerShell
+
+Máy đang làm việc đã được bổ sung mật khẩu RabbitMQ ngẫu nhiên trong `.env`, không
+đưa vào Git. Khi clone mới: copy `.env.example` và thay các mật khẩu mẫu. Khi nâng
+từ tuần 3, thêm các khóa RabbitMQ từ `.env.example` vào `.env` hiện có, giữ nguyên
+thông tin PostgreSQL; hai khóa RABBITMQ_PASSWORD và RabbitMq__Password phải khớp.
+User/port tương ứng cũng phải khớp giữa Compose và ứng dụng .NET.
+
+Terminal API, từ thư mục gốc:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\Import-LocalEnvironment.ps1
+docker compose up -d --wait postgres rabbitmq
+dotnet build BepNha.slnx
+dotnet run --project src/Order.Api --no-build --no-launch-profile -- --migrate
+dotnet run --project src/Order.Api --no-build --no-launch-profile
+```
+
+Terminal Worker riêng, cũng từ thư mục gốc:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\Import-LocalEnvironment.ps1
+dotnet run --project src/Kitchen.Worker --no-build --no-launch-profile
+```
+
+Tạo đơn bằng đoạn PowerShell tuần 3 hoặc `requests/orders.http`; gọi lại GET theo
+lookupUrl để thấy Preparing. Không có nút hoàn thành/hủy hay SignalR trong tuần này.
+Đăng nhập management UI bằng RABBITMQ_USER/RABBITMQ_PASSWORD trong `.env` local.
+Ứng dụng chạy trên Windows dùng RabbitMq__HostName=localhost; khi container hóa dùng
+service name `rabbitmq`, port nội bộ 5672. Connection string nội bộ DB dùng `postgres`.
+Chưa thay đổi schema, không có migration mới.
+
+### Demo dừng Worker và phục hồi publish
+
+1. Ctrl+C Terminal Worker. Tạo 2 đơn qua API, kiểm tra trạng thái Pending.
+2. Chạy lại Worker: các đơn chờ tiếp tục sang Preparing, queue được ack.
+3. Dùng script kiểm thử bên dưới để giao lại cùng payload/MessageId; Worker không cập nhật lặp.
+4. Nếu broker dừng lúc tạo đơn, API trả 201 với processingQueued=false và warning.
+   Bật lại broker rồi chạy lệnh sau ở Terminal đã nạp `.env` để phát lại tất cả Pending:
+
+```powershell
+docker compose up -d --wait rabbitmq
+dotnet run --project src/Order.Api --no-build --no-launch-profile -- --republish-pending
+```
+
+Lệnh phát lại không tạo đơn mới, không tự đổi trạng thái. Đơn đã nằm trong queue
+nhưng còn Pending có thể được gửi trùng; Worker xử lý an toàn. Nó cũng phát các đơn
+Pending từ tuần 3 nếu còn trong DB. Không chạy POST lại để chữa lỗi publish.
+
+**Giới hạn đến tuần 8:** chưa có outbox hoặc retry publisher nền. Crash giữa commit
+và publish, publish timeout hoặc mất confirm có thể để đơn Pending chưa có message;
+phải phát lại thủ công. Queue durable/persistent không giải quyết được khoảng trống
+transaction giữa PostgreSQL và RabbitMQ. Chi tiết và hướng hoàn thiện ở
+[messaging-tuan-4.md](docs/messaging-tuan-4.md).
+
+### Kiểm thử tuần 4
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Test-Week4.ps1
+# Thêm thử ngắt broker thật, sau đó khôi phục:
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Test-Week4.ps1 -StopBroker
+```
+
+Build Debug trước. Script dùng API port 5194, DB/queue riêng có UUID rồi tự dọn;
+không xử lý đơn demo. `-StopBroker` tạm dừng broker chung của Compose, khôi phục trước
+khi thoát; chỉ chạy khi đang demo/kiểm thử. Log nằm trong `.artifacts/week4/`.
+Script tuần 3 được chỉnh dùng port broker không hoạt động để không gửi message của
+database kiểm thử vào queue demo; nó vẫn kiểm tra hợp đồng DB/HTTP và lỗi publish an toàn.
+
+Kết quả thực tế ngày 09/12/2026 (RabbitMQ 4.4.1): build 0 cảnh báo/0 lỗi; API xác nhận message persistent;
+queue durable/single-active; Worker tiếp nhận tuần tự, dừng/bật tiếp tục xử lý;
+redelivery và publish lại cùng MessageId chỉ chuyển trạng thái một lần; Cancelled
+không bị phục hồi. Thử dừng broker: API vẫn trả mã đơn và warning, phát lại Pending
+thành công; Worker reconnect và publisher API hoạt động lại sau khi broker bật.
+Đã đạt thử DB lỗi tạm thời (nack/requeue rồi tiếp tục), JSON hỏng (reject, không khóa
+queue), hồi quy tuần 1/3 và kiểm tra không có thay đổi model cần migration mới.
+Compose config hợp lệ; PostgreSQL/RabbitMQ được để lại healthy; DB/queue thử đã dọn.
+
+Chưa stage/commit/push. Hai commit gợi ý:
+
+- `feat: publish new orders to RabbitMQ`: Messaging, API, Compose, cấu hình và điều chỉnh test tuần 3.
+- `feat: process queued orders in kitchen worker`: Worker, test tuần 4 và tài liệu.

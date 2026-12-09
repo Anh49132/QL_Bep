@@ -8,6 +8,7 @@ $testDatabase = 'bepnha_week3_' + [Guid]::NewGuid().ToString('N')
 $originalUrls = $env:URLS
 $originalAspUrls = $env:ASPNETCORE_URLS
 $originalConnection = $env:ConnectionStrings__RestaurantDb
+$originalBrokerPort = $env:RabbitMq__Port
 $apiUrl = 'http://localhost:5193'
 
 function Assert([bool]$condition, [string]$message) {
@@ -64,6 +65,8 @@ function Expect-BadOrder($request) {
 
 try {
     & "$PSScriptRoot/Import-LocalEnvironment.ps1"
+    # Test tuần 3 chỉ kiểm tra DB/HTTP; không gửi thông điệp test vào queue demo.
+    $env:RabbitMq__Port = '1'
     docker compose up -d --wait postgres
     Assert ($LASTEXITCODE -eq 0) 'PostgreSQL did not start.'
     Invoke-Sql ('CREATE DATABASE "' + $testDatabase + '";') 'postgres' | Out-Null
@@ -207,5 +210,6 @@ CREATE TRIGGER week3_reject_item BEFORE INSERT ON "OrderItems" FOR EACH ROW EXEC
     $env:URLS = $originalUrls
     $env:ASPNETCORE_URLS = $originalAspUrls
     $env:ConnectionStrings__RestaurantDb = $originalConnection
+    $env:RabbitMq__Port = $originalBrokerPort
     Pop-Location
 }

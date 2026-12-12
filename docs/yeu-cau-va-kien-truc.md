@@ -108,6 +108,8 @@ Tuần 3 đã triển khai POST /orders, GET /orders/{id}, GET /orders và bộ 
 xem api-don-hang-tuan-3.md. Luồng queue và chuyển trạng thái chưa nối.
 Tuần 4 đã nối yêu cầu qua RabbitMQ và Worker chuyển Pending → Preparing;
 chi tiết trong messaging-tuan-4.md. Sự kiện trạng thái/SignalR còn thuộc tuần 7.
+Tuần 5 đã có giao diện khách HTML/CSS/JS trong Restaurant.Web, giỏ và đơn theo
+bàn/lượt, CORS origin cấu hình và polling nhẹ; xem giao-dien-khach-tuan-5.md.
 
 ## Triển khai và lộ trình
 

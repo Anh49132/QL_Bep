@@ -9,12 +9,16 @@ builder.Services.AddDbContext<RestaurantDbContext>(options => options
     .UseSeeding(SampleData.Seed)
     .UseAsyncSeeding(SampleData.SeedAsync));
 builder.Services.AddProblemDetails();
+builder.Services.AddCors(options => options.AddPolicy("RestaurantWeb", policy => policy
+    .WithOrigins(builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
+    .WithMethods("GET", "POST").AllowAnyHeader()));
 builder.Services.AddSingleton(builder.Configuration.GetSection("RabbitMq").Get<RabbitMqSettings>() ?? new());
 builder.Services.AddSingleton<RabbitMqPublisher>();
 builder.Services.AddSingleton<OrderDispatch>();
 var app = builder.Build();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseCors("RestaurantWeb");
 app.UseStaticFiles();
 
 if (args.Contains("--republish-pending"))

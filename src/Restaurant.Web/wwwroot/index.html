@@ -3,20 +3,74 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Bếp Nhà — Tuần 1</title>
-  <style>
-    body { margin: 0; background: #faf7ee; color: #193f30; font: 18px/1.6 system-ui, sans-serif; }
-    main { max-width: 720px; margin: 12vh auto; padding: 32px; background: white; border-radius: 20px; }
-    h1 { margin-top: 0; }
-    a { color: #216147; }
-  </style>
+  <meta name="theme-color" content="#154e38">
+  <title>Bếp Nhà — Gọi món tại bàn</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <main>
-    <h1>Bếp Nhà</h1>
-    <p>Tuần 1: ứng dụng web đã khởi động độc lập.</p>
-    <p>Màn hình khách đặt món và màn hình bếp sẽ được triển khai ở các tuần tiếp theo.</p>
-    <p><a href="/health">Kiểm tra ứng dụng</a> · <a href="/config">Xem URL dịch vụ</a></p>
+  <a class="skip-link" href="#main">Bỏ qua thanh điều hướng</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/" aria-label="Bếp Nhà, trang thực đơn">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M5 25h38a19 19 0 0 1-38 0Zm8 21h22M16 19c-7-6 7-8 0-15m9 15c-7-6 7-8 0-15m9 15c-7-6 7-8 0-15"/></svg>
+        <span>Bếp Nhà</span>
+      </a>
+      <label class="table-picker">Bàn <select id="table-select" aria-label="Chọn bàn demo" disabled></select></label>
+      <nav class="tabs" role="tablist" aria-label="Gọi món tại bàn">
+        <button id="menu-tab" class="tab active" role="tab" aria-selected="true" aria-controls="menu-panel" data-view="menu">Thực đơn</button>
+        <button id="orders-tab" class="tab" role="tab" tabindex="-1" aria-selected="false" aria-controls="orders-panel" data-view="orders">Đơn của bàn <span id="orders-count" class="count">0</span></button>
+      </nav>
+      <span id="connection" class="connection" role="status">Đang tải…</span>
+    </div>
+  </header>
+  <main id="main" class="layout">
+    <div class="main-column">
+      <div id="notice" class="notice" role="status" hidden></div>
+      <section id="uncertain" class="notice warning" role="alert" hidden>
+        <h2>Chưa rõ đơn đã được lưu</h2>
+        <p>Hãy kiểm tra đơn của lượt này trước khi gửi lại để tránh tạo đơn trùng. Giỏ đang được giữ nguyên.</p>
+        <div class="notice-actions">
+          <button id="check-uncertain" class="button">Kiểm tra đơn của bàn</button>
+          <button id="resolve-found" class="button secondary" disabled>Đã thấy đơn, bỏ giỏ này</button>
+          <button id="resolve-missing" class="text-button" disabled>Đã kiểm tra, mở lại nút gửi</button>
+        </div>
+      </section>
+      <section id="menu-panel" role="tabpanel" aria-labelledby="menu-tab">
+        <div class="section-heading"><div><p class="eyebrow">MÓN NGON NHÀ LÀM</p><h1>Thực đơn</h1><p class="muted">Chọn món bạn thích, bếp lo phần còn lại.</p></div>
+          <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Tìm món…" aria-label="Tìm món"></label>
+        </div>
+        <div id="categories" class="categories" role="group" aria-label="Danh mục món"></div>
+        <div id="menu-error" class="notice error" role="alert" hidden><span></span> <button id="retry-menu" class="text-button">Thử lại</button></div>
+        <p id="menu-loading" class="empty">Đang tải thực đơn từ bếp…</p>
+        <div id="menu-grid" class="menu-grid" aria-live="polite"></div>
+        <section class="recent-section"><div class="section-heading compact"><h2>Đơn gần đây</h2><button class="text-button" data-view="orders">Xem đơn của bàn</button></div><div id="recent-order"><p class="empty">Chưa có đơn trong lượt này. Mời bạn chọn món!</p></div></section>
+      </section>
+      <section id="orders-panel" role="tabpanel" aria-labelledby="orders-tab" hidden>
+        <div class="section-heading"><div><p class="eyebrow">LƯỢT KHÁCH HIỆN TẠI</p><h1>Đơn của bàn <span id="orders-table"></span></h1><p class="muted">Số tiền và trạng thái được tải từ server.</p></div><button id="refresh-orders" class="button secondary">Tải lại đơn</button></div>
+        <div class="orders-toolbar"><p id="sync-time" class="muted">Cập nhật mỗi 10 giây khi trang đang mở.</p><button id="new-session" class="text-button" disabled>Bắt đầu lượt khách mới</button></div>
+        <p id="orders-error" class="notice error" role="alert" hidden></p>
+        <div id="orders-list" class="orders-list" aria-live="polite"></div>
+        <p class="small muted">Chỉ hiển thị tối đa 100 đơn gần nhất của lượt này.</p>
+      </section>
+      <footer class="page-footer"><span>Bếp Nhà · Gọi thêm món bất cứ lúc nào</span><button id="show-credits" class="text-button">Nguồn ảnh minh họa</button></footer>
+    </div>
+    <button id="cart-backdrop" class="backdrop" tabindex="-1" aria-label="Đóng giỏ món" hidden></button>
+    <aside id="cart" class="cart" aria-labelledby="cart-title">
+      <div class="cart-heading"><h2 id="cart-title"><svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 4h5l4 18h15l4-13H8M12 27h1m11 0h1" stroke-linecap="round" stroke-linejoin="round"/></svg> Giỏ món</h2><span id="cart-table" class="table-badge"></span><button id="close-cart" class="icon-button cart-close" aria-label="Đóng giỏ món">×</button></div>
+      <div class="cart-body">
+        <div id="cart-items"></div>
+        <label class="notes-label" for="order-notes">Ghi chú cho bếp</label>
+        <textarea id="order-notes" maxlength="1000" rows="3" placeholder="Ví dụ: ít cay, mang món cùng lúc…"></textarea>
+        <div class="cart-totals"><div><span>Tổng số món</span><span id="cart-count">0 món</span></div><div class="grand-total"><strong>Tạm tính</strong><strong id="cart-total">0 ₫</strong></div><p class="small muted">Tổng tiền chính thức được server tính khi gửi đơn.</p></div>
+        <button id="submit-order" class="button submit" disabled>Gửi đơn</button>
+        <p class="cart-hint">Bạn có thể gọi thêm món trong lúc chờ.</p>
+      </div>
+    </aside>
   </main>
+  <button id="mobile-cart" class="mobile-cart" aria-controls="cart" aria-expanded="false"><span id="mobile-cart-count">Giỏ món · 0 món</span><strong id="mobile-cart-total">0 ₫</strong></button>
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title"><h2 id="confirm-title"></h2><p id="confirm-message"></p><div class="dialog-actions"><button id="confirm-cancel" class="button secondary">Quay lại</button><button id="confirm-accept" class="button">Đồng ý</button></div></dialog>
+  <dialog id="credits-dialog" aria-labelledby="credits-title"><div class="section-heading compact"><h2 id="credits-title">Nguồn ảnh minh họa</h2><button id="close-credits" class="icon-button" aria-label="Đóng nguồn ảnh">×</button></div><p class="muted">Ảnh minh họa món ăn, không phải ảnh chụp thực tế của quán. Tác giả và giấy phép được ghi dưới đây.</p><div id="credits-list"></div></dialog>
+  <noscript><p class="notice error">Vui lòng bật JavaScript để xem thực đơn và gửi đơn.</p></noscript>
 </body>
 </html>

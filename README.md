@@ -2,9 +2,9 @@
 
 Bài tập lớn đề 04, môn Phát triển ứng dụng phân tán. C#/.NET 10, Minimal API.
 
-**Hiện tại: tuần 4 đã nối Order.Api → RabbitMQ → Kitchen.Worker → PostgreSQL.**
-Xem [cách chạy tuần 4](#tuần-4--rabbitmq-và-kitchen-worker) và
-[hợp đồng messaging, xử lý lỗi và giới hạn phục hồi](docs/messaging-tuan-4.md).
+**Hiện tại: tuần 5 đã có giao diện khách, giỏ món và đơn theo bàn/lượt.**
+Xem [cách chạy tuần 5](#tuần-5--giao-diện-khách-tại-bàn) và
+[thiết kế, luồng gửi đơn, kiểm thử giao diện](docs/giao-dien-khach-tuan-5.md).
 Các phần tuần 1 bên dưới giữ lại kết quả kiểm tra tại thời điểm thực hiện.
 
 ## A. Phân tích yêu cầu và kiến trúc
@@ -374,7 +374,7 @@ Sau phần A, build và `dotnet ef database update` đã chạy được; sau ph
 
 ## Tiến độ
 
-Tuần 1–4 hoàn thành; tuần 5 tiếp theo là giao diện khách, giỏ hàng và đơn theo bàn/lượt.
+Tuần 1–5 hoàn thành; tuần 6 tiếp theo là giao diện bếp, hoàn thành/hủy và kiểm tra đồng thời.
 RabbitMQ, SignalR, giao diện nghiệp vụ, Dockerfile cho từng service và phục hồi sẽ
 được thực hiện ở các tuần tương ứng trong tài liệu kiến trúc.
 
@@ -577,3 +577,122 @@ Chưa stage/commit/push. Hai commit gợi ý:
 
 - `feat: publish new orders to RabbitMQ`: Messaging, API, Compose, cấu hình và điều chỉnh test tuần 3.
 - `feat: process queued orders in kitchen worker`: Worker, test tuần 4 và tài liệu.
+
+## Tuần 5 — Giao diện khách tại bàn
+
+### A. Thực đơn và giỏ món
+
+Restaurant.Web dùng HTML/CSS/JavaScript thuần: nền kem, xanh lá đậm, danh mục và tìm
+món, ảnh minh họa local có ghi nguồn. Desktop/tablet có giỏ bên cạnh; mobile có thanh
+giỏ cố định phía dưới và giỏ dạng hộp trượt, hỗ trợ Escape và bàn phím.
+Có tăng/giảm, sửa số lượng, xóa, ghi chú đơn và từng món, tổng tiền **tạm tính**.
+Món/giá/danh mục lấy GET /menu, không dùng các con số trong ảnh thiết kế.
+
+### B. Gửi và xem đơn
+
+Gửi POST /orders có bàn, UUID lượt, mã khách và món/số lượng/ghi chú. Nút gửi và thao
+tác giỏ bị khóa trong request. Thành công hiển thị mã và **tổng chính thức từ server**,
+xóa giỏ rồi tải lại đơn. Validation 400/409 giữ giỏ và hiện lỗi. Mất phản hồi, timeout
+hoặc lỗi 5xx giữ giỏ và khóa gửi lại, lưu dấu chưa rõ kết quả qua reload; người dùng
+phải kiểm tra đơn rồi xác nhận bỏ giỏ hoặc chủ động mở lại gửi, không tự POST lần nữa.
+
+`?table=1` đến `?table=5` chọn bàn demo. Lượt khách/giỏ lưu trong localStorage riêng
+cho từng bàn; tải lại trang vẫn đúng lượt. Tab “Đơn của bàn” lọc theo cả bàn, UUID lượt
+và mã khách, hiển thị tối đa 100 đơn gần nhất, dùng tổng và trạng thái từ API.
+“Bắt đầu lượt khách mới” có xác nhận, tạo UUID mới và xóa giỏ; không xóa đơn cũ trên DB.
+Polling mặc định 10 giây, không chồng request; tạm dừng khi tab ẩn, dọn timer/request
+khi pagehide và tải lại khi trở về. Chưa có SignalR hoặc thao tác hủy/hoàn thành.
+
+### Chạy trên PowerShell
+
+Mở Docker Desktop. Từ thư mục gốc, Terminal API:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\Import-LocalEnvironment.ps1
+docker compose up -d --wait postgres rabbitmq
+dotnet build BepNha.slnx
+dotnet run --project src/Order.Api --no-build --no-launch-profile -- --migrate
+dotnet run --project src/Order.Api --no-build --no-launch-profile
+```
+
+Terminal Worker (nạp `.env` tương tự), chạy:
+
+```powershell
+dotnet run --project src/Kitchen.Worker --no-build --no-launch-profile
+```
+
+Terminal Web (nạp `.env` tương tự), chạy:
+
+```powershell
+dotnet run --project src/Restaurant.Web --no-build --no-launch-profile
+```
+
+Mở hai tab: **http://localhost:5103/?table=1** và **http://localhost:5103/?table=2**.
+Chọn 2 cơm gà + 1 trà đào: tạm tính theo seed 115.000đ; gửi rồi xem tổng server.
+Để thử Pending, dừng Worker; bật lại để thấy Preparing qua polling.
+
+### Cấu hình và ảnh
+
+- `Services:OrderApiUrl` trong Web: URL trình duyệt gọi API, mặc định http://localhost:5101.
+- `Cors:AllowedOrigins` trong API: chỉ cho origin Web, mặc định http://localhost:5103;
+  thay bằng biến `Cors__AllowedOrigins__0` khi đổi host/port (không thêm path).
+- `Restaurant:DefaultTable`, `TableCount`, `PollSeconds` trong Web: 1, 5, 10.
+  Biến môi trường tương ứng có trong `.env.example`; polling tối thiểu 5 giây.
+- `/config` chỉ công khai URL/cấu hình giao diện, không trả mật khẩu hoặc connection string.
+- 10 ảnh JPEG Commons lưu trong `wwwroot/images/menu`, khoảng 1,6 MB; ghi công và
+  giấy phép tại nút “Nguồn ảnh minh họa” và [tài liệu nguồn ảnh](docs/nguon-anh-mon.md).
+  Ảnh là minh họa, không phải ảnh chụp quán. Món có ImageUrl riêng từ DB được ưu tiên;
+  nếu vẫn dùng placeholder tuần 2, Web bổ sung ảnh theo ID seed, không sửa dữ liệu DB.
+
+### Kiểm thử tuần 5 và kết quả 12/12/2026
+
+```powershell
+# Sau build Debug: kiểm tra HTTP/CORS, ảnh và hai bàn trên DB/queue tạm, tự dọn:
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Test-Week5.ps1
+```
+
+Kiểm tra trình duyệt tự động tùy chọn dùng Microsoft.Playwright trong project test
+riêng, không thêm dependency vào ứng dụng hoặc solution chính; dùng Edge đã cài trên
+Windows, không cần cài browser khác. Mở Terminal thứ nhất:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Test-Week5.ps1 -Preview
+```
+
+Terminal thứ hai, từ thư mục gốc:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\Import-LocalEnvironment.ps1
+dotnet run --project tests/Restaurant.Web.BrowserChecks
+Set-Content .artifacts/week5/stop stop
+```
+
+Chỉ chạy BrowserChecks với preview tạm; script thử cả sửa giá DB, mất phản hồi và
+khởi động Worker nên không trỏ vào database demo. Đóng preview bằng file `stop` như
+trên hoặc Ctrl+C; script dừng tiến trình do nó tạo, xóa DB/queue riêng. Ảnh kiểm tra
+và log nằm trong `.artifacts/week5/`, được gitignore.
+
+Đã kiểm tra thực tế:
+
+- Build solution: 0 cảnh báo/0 lỗi. CORS cho Web, không cho origin lạ; 10 ảnh và ghi công tải đúng.
+- Kiểm tra khởi động độc lập tuần 1 đạt; không có thay đổi model cần migration;
+  git diff --check đạt. Môi trường thử đã dọn, DB/queue demo giữ nguyên.
+- Trình duyệt Edge: bàn 1/bàn 2 giữ giỏ/lượt riêng, tìm kiếm/danh mục, ghi chú,
+  tăng/giảm và reload giữ đúng giỏ.
+- Khóa request gửi lặp: chỉ một đơn được lưu. Giá DB đổi sau khi tải trang: tạm tính
+  115.000đ nhưng server tính 117.000đ; giao diện hiển thị đúng 117.000đ.
+- Đơn từng bàn/lượt đúng, bắt đầu lượt mới không ảnh hưởng bàn khác.
+- Mất phản hồi **sau commit thật**: reload vẫn giữ cảnh báo/giỏ, khóa gửi lại; đối chiếu
+  đơn đã lưu rồi bỏ giỏ không tạo đơn trùng. Lỗi món ngừng bán giữ giỏ và hiện lỗi.
+- Worker thật chuyển Preparing, giao diện nhận qua polling. Timer dừng khi pagehide,
+  tiếp tục sau pageshow. Không có JavaScript exception chưa xử lý.
+- Đã xem ảnh desktop 1440px, tablet 1024px và mobile 390px; giỏ mobile dùng được,
+  không có tràn ngang. Môi trường ban đầu thiếu tài nguyên WSL; sau khi Docker được
+  người dùng bật lại, toàn bộ kiểm thử tích hợp và trình duyệt ở trên đã đạt.
+
+Chưa stage/commit/push. Commit gợi ý:
+
+- `feat: add table menu and cart interface`
+- `feat: submit and track orders from table screen`
